@@ -420,6 +420,88 @@
             margin-top: 10px;
         }
 
+        .ai-chat-section {
+            padding: 20px 24px;
+            border-top: 1px solid #e5e7eb;
+            background: #f9fafb;
+        }
+
+        .ai-chat-header {
+            margin-bottom: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .ai-chat-header h2 {
+            font-size: 15px;
+            color: #111827;
+        }
+
+        .ai-chat-input-wrapper {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+
+        .ai-chat-input {
+            flex: 1;
+            padding: 10px 14px;
+            border-radius: 12px;
+            border: 1px solid #d1d5db;
+            background: #ffffff;
+            color: #111827;
+            font-size: 13px;
+            outline: none;
+            transition: border-color 0.18s ease, box-shadow 0.18s ease;
+        }
+
+        .ai-chat-input:focus {
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35);
+        }
+
+        .ai-chat-input:disabled {
+            background: #f3f4f6;
+            cursor: not-allowed;
+        }
+
+        .ai-chat-output {
+            width: 100%;
+            min-height: 100px;
+            max-height: 200px;
+            padding: 12px 14px;
+            border-radius: 12px;
+            border: 1px solid #d1d5db;
+            background: #ffffff;
+            color: #111827;
+            font-size: 13px;
+            outline: none;
+            line-height: 1.5;
+            resize: vertical;
+            overflow-y: auto;
+        }
+
+        .ai-chat-output:disabled {
+            background: #f3f4f6;
+            cursor: not-allowed;
+        }
+
+        .ai-loading {
+            display: inline-block;
+            width: 14px;
+            height: 14px;
+            border: 2px solid #3b82f6;
+            border-radius: 50%;
+            border-top-color: transparent;
+            animation: spin 0.8s linear infinite;
+            margin-right: 6px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
         @media (max-width: 900px) {
             .app-body {
                 grid-template-columns: minmax(0, 1fr);
@@ -571,10 +653,24 @@
                 </div>
             </section>
         </main>
+        <section class="ai-chat-section">
+            <div class="ai-chat-header">
+                <h2>AI 助手</h2>
+                <span>豆包大模型</span>
+            </div>
+            <div class="ai-chat-input-wrapper">
+                <input id="aiChatInput" class="ai-chat-input" type="text" placeholder="输入问题，例如：帮我写一个程序员相关的文案">
+                <button id="aiSendButton" class="pill-button">发送</button>
+            </div>
+            <textarea id="aiChatOutput" class="ai-chat-output" readonly placeholder="AI 回复内容将显示在这里"></textarea>
+        </section>
     </div>
 
     <script>
         const STORAGE_KEY = "coderCatCaptionToolState";
+        const ARK_API_KEY = "431567c5-46f6-4d5d-9b5b-823b823b9ec2";
+        const ARK_API_URL = "https://ark.cn-beijing.volces.com/api/v3/responses";
+        const ARK_MODEL = "ep-20251224140431-4rx5s";
         const DEFAULT_STATE = {
             lines: ["当你以为终于解决了一个bug", "结果发现又引入了三个新bug", "这就是程序员的日常"],
             fontSize: 18,
@@ -830,6 +926,100 @@
                 });
         }
 
+        async function callArkApi(prompt) {
+            const requestBody = {
+                model: ARK_MODEL,
+                input: [
+                    {
+                        role: "user",
+                        content: [
+                            {
+                                type: "input_text",
+                                text: prompt
+                            }
+                        ]
+                    }
+                ]
+            };
+
+            try {
+                const response = await fetch(ARK_API_URL, {
+                    method: "POST",
+                    headers: {
+                        "Authorization": "Bearer " + ARK_API_KEY,
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify(requestBody)
+                });
+
+                if (!response.ok) {
+                    throw new Error("API 请求失败: " + response.status + " - " + response.statusText);
+                }
+
+                // 打印完整响应，便于调试
+                console.log("API 响应原始文本:", await response.clone().text());
+                
+                const data = await response.json();
+                console.log("API 响应解析后:", data);
+                
+                if (data.error) {
+                    throw new Error("API 返回错误: " + (data.error.message || JSON.stringify(data.error)));
+                }
+
+                // 灵活解析响应结构
+                if (data.output && data.output.choices && data.output.choices.length > 0) {
+                    const choice = data.output.choices[0];
+                    if (choice.message && choice.message.content) {
+                        return choice.message.content;
+                    }
+                    if (choice.content) {
+                        return choice.content;
+                    }
+                }
+                
+                // 检查顶层content
+                if (data.content) {
+                    return data.content;
+                }
+                
+                throw new Error("无法解析 API 响应: " + JSON.stringify(data));
+            } catch (error) {
+                console.error("调用豆包大模型失败:", error);
+                throw error;
+            }
+        }
+
+        async function handleAiSend() {
+            const input = document.getElementById("aiChatInput");
+            const output = document.getElementById("aiChatOutput");
+            const button = document.getElementById("aiSendButton");
+            
+            const prompt = input.value.trim();
+            if (!prompt) {
+                output.value = "请输入问题";
+                return;
+            }
+
+            const originalButtonText = button.textContent;
+            button.textContent = "";
+            button.disabled = true;
+            input.disabled = true;
+            output.value = "正在思考中...";
+            output.disabled = true;
+
+            try {
+                const response = await callArkApi(prompt);
+                output.value = response;
+            } catch (error) {
+                output.value = "请求失败: " + error.message;
+            } finally {
+                button.textContent = originalButtonText;
+                button.disabled = false;
+                input.disabled = false;
+                output.disabled = false;
+            }
+        }
+
         function init() {
             loadState();
             renderCaptionText();
@@ -865,6 +1055,12 @@
             document.getElementById("resetBackgroundButton").addEventListener("click", handleResetBackground);
             document.getElementById("resetAllButton").addEventListener("click", handleResetAll);
             document.getElementById("exportButton").addEventListener("click", handleExport);
+            document.getElementById("aiSendButton").addEventListener("click", handleAiSend);
+            document.getElementById("aiChatInput").addEventListener("keypress", function(e) {
+                if (e.key === "Enter") {
+                    handleAiSend();
+                }
+            });
         }
 
         window.addEventListener("load", init);
